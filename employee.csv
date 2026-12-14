@@ -1,0 +1,14 @@
+employee_id,name,age,department,salary,phone_number,email,address,designation,joining_date
+101,Alice,22,HR,25000,9876543210,alice@company.com,Chennai,HR Executive,2024-01-15
+102,Bob,,IT,35000,9876543211,bob@company.com,,Software Engineer,2024-03-10
+103,Carol,21,Finance,28000,9876543212,carol@company.com,Madurai,Accountant,2023-06-20
+104,David,-5,IT,40000,9876543213,david@company.com,Bangalore,Developer,2022-11-05
+104,David,24,IT,40000,9876543214,david2@company.com,Bangalore,Developer,2022-11-05
+105,Eve,23,hr,27000,9876543215,eve@company.com,Coimbatore,HR Assistant,2024-02-12
+106,Frank,28,IT,-30000,9876543216,frank@company.com,Chennai,Developer,2023-09-18
+107,Grace,26,Finance,32000,9876543216,grace@company.com,Salem,Accountant,2023-08-01
+108,,25,IT,30000,9876543218,henry@company.com,Trichy,Developer,2024-04-15
+109,Ivy,30,,45000,9876543219,ivy@company.com,Chennai,Manager,2021-12-01
+110,Jack,27,IT,35000,9876543210,jack@company.com,Coimbatore,Developer,2024-05-01
+111,Kate,twenty,HR,29000,9876543221,kate@company.com,Chennai,HR Executive,2024-06-01
+112,Leo,29,Finance,31000,9876543222,leo@company.com,Coimbatore,Accountant,2024-13-45

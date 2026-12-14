@@ -1,0 +1,18 @@
+
+SOURCE DATA PROFILING REPORT
+============================
+
+Dataset Name: Employee Records Dataset
+
+Total Records: 6
+Total Columns: 5
+
+DATA QUALITY CHECKS
+-------------------
+Missing Ages: 1
+Invalid Ages: 2
+Duplicate Employee IDs: 1
+
+DEPARTMENTS FOUND
+-----------------
+{'hr', 'HR', 'Finance', 'IT'}

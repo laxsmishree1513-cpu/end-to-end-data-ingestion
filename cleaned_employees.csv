@@ -1,0 +1,5 @@
+employee_id,name,age,department,salary,phone_number,email,address,designation,joining_date
+101,Alice,22,HR,25000,9876543210,alice@company.com,Chennai,Hr Executive,2024-01-15
+102,Bob,,IT,35000,9876543211,bob@company.com,,Software Engineer,2024-03-10
+103,Carol,21,FINANCE,28000,9876543212,carol@company.com,Madurai,Accountant,2023-06-20
+105,Eve,23,HR,27000,9876543215,eve@company.com,Coimbatore,Hr Assistant,2024-02-12

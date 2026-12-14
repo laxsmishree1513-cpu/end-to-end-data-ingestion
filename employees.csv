@@ -1,0 +1,8 @@
+employee_id,name,age,department,salary
+101,Alice,22,HR,25000
+102,Bob,,IT,35000
+103,Carol,21,Finance,28000
+104,David,-5,IT,40000
+104,David,-5,IT,40000
+105,Eve,23,hr,27000
+

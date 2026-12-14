@@ -1,0 +1,10 @@
+employee_id,name,age,department,salary,phone_number,email,address,designation,joining_date,rejection_reason
+104,David,-5,IT,40000,9876543213,david@company.com,Bangalore,Developer,2022-11-05,Negative age
+104,David,24,IT,40000,9876543214,david2@company.com,Bangalore,Developer,2022-11-05,Duplicate employee ID
+106,Frank,28,IT,-30000,9876543216,frank@company.com,Chennai,Developer,2023-09-18,Negative salary
+107,Grace,26,FINANCE,32000,9876543216,grace@company.com,Salem,Accountant,2023-08-01,Duplicate phone number
+108,,25,IT,30000,9876543218,henry@company.com,Trichy,Developer,2024-04-15,Missing name
+109,Ivy,30,,45000,9876543219,ivy@company.com,Chennai,Manager,2021-12-01,Missing department
+110,Jack,27,IT,35000,9876543210,jack@company.com,Coimbatore,Developer,2024-05-01,Duplicate phone number
+111,Kate,twenty,HR,29000,9876543221,kate@company.com,Chennai,Hr Executive,2024-06-01,Invalid age
+112,Leo,29,FINANCE,31000,9876543222,leo@company.com,Coimbatore,Accountant,2024-13-45,Invalid joining date
