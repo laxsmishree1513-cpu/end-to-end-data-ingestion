@@ -19,11 +19,16 @@ def execute_pipeline(user_id: int, filename: str, content: bytes, database_type:
     source.write_bytes(content)
     start = time.perf_counter()
     result = None
+    stages = {"extraction": "not_started", "profiling": "not_started", "validation": "not_started",
+              "schema_validation": "not_started", "database_loading": "not_started"}
     table = isolated_table(user_id, custom_table or Path(safe_filename).stem)
     status, error, insert_result, rejected_insert = "failed", None, {"inserted_records": 0, "existing_records_skipped": 0}, {"inserted_records": 0}
     try:
         required = [x.strip() for x in os.getenv("ETL_REQUIRED_COLUMNS", "").split(",") if x.strip()]
+        stages["extraction"] = "in_progress"
         result = process_csv(source, required_columns=required)
+        stages.update(extraction="passed", profiling="passed",
+                      validation="passed_with_rejections" if result["rejected"] else "passed")
         cleaned_path, rejected_path = base / "cleaned.csv", base / "rejected.csv"
         write_csv(cleaned_path, result["columns"], result["cleaned"])
         write_csv(rejected_path, result["columns"], result["rejected"])
@@ -33,16 +38,31 @@ def execute_pipeline(user_id: int, filename: str, content: bytes, database_type:
         if result["rejected"]:
             rejected_columns = result["columns"] + ["rejection_reason"]
             tables[rejected_table] = (rejected_columns, result["rejected"])
-        loaded_tables = load_tables(url, tables)
+        stages["schema_validation"] = "in_progress"
+        stages["database_loading"] = "in_progress"
+        def schema_validated() -> None:
+            stages["schema_validation"] = "passed"
+        loaded_tables = load_tables(url, tables, on_schema_validated=schema_validated)
         insert_result = loaded_tables[table]
         rejected_insert = loaded_tables.get(rejected_table, {"inserted_records": 0})
+        stages["database_loading"] = "passed"
         status = "success"
     except (ETLError, ValueError) as exc:
         error = str(exc)
+        if stages["extraction"] == "in_progress":
+            stages["extraction"] = "failed"
+        if stages["schema_validation"] == "in_progress":
+            stages["schema_validation"] = "failed"
+        if stages["database_loading"] == "in_progress":
+            stages["database_loading"] = "failed" if stages["schema_validation"] == "passed" else "not_started"
     except Exception as exc:
         # Keep diagnostics in logs; API consumers get a sanitized message.
         logger.exception("ETL run %s failed for user %s on %s", run_id, user_id, database_type)
         error = "Database connection or ingestion failed. Check server logs and database configuration."
+        if stages["extraction"] == "in_progress": stages["extraction"] = "failed"
+        if stages["schema_validation"] == "in_progress": stages["schema_validation"] = "failed"
+        if stages["database_loading"] == "in_progress":
+            stages["database_loading"] = "failed" if stages["schema_validation"] == "passed" else "not_started"
     duration = round(time.perf_counter() - start, 4)
     if result is None:
         result = {"columns": [], "records": [], "cleaned": [], "rejected": [], "profile": {}, "after_profile": {}, "duplicate_records": 0, "missing_before": 0, "missing_after": 0}
@@ -60,7 +80,7 @@ def execute_pipeline(user_id: int, filename: str, content: bytes, database_type:
               "cleaned_records": len(result["cleaned"]), "valid_records": len(result["cleaned"]),
               "inserted_records": loaded, "table_name": table, "cleaned_table": table,
               "rejected_table": isolated_table(user_id, f"{custom_table or Path(safe_filename).stem}_rejected"),
-              "schema_validation": "passed" if status == "success" else "not completed",
+              "schema_validation": stages["schema_validation"], "stages": stages,
               "missing_values_before": result["missing_before"], "missing_values_after": result["missing_after"],
               "quality_improvement": round(completeness_after - completeness_before, 2),
               "data_quality_metrics": {"completeness_before_percent": completeness_before,

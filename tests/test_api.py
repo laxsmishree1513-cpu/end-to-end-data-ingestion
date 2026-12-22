@@ -31,9 +31,9 @@ def test_registration_duplicate_login_and_cookie_security():
 
 def test_password_minimum_and_unauthenticated_protection():
     with new_client() as c:
-        short = c.post("/api/auth/register", json={"full_name": "Sample User", "email": "short@example.com", "password": "1234567"})
+        short = c.post("/api/auth/register", json={"full_name": "Sample User", "email": "short@example.com", "password": "x" * 14})
         assert short.status_code == 422
-        minimum = c.post("/api/auth/register", json={"full_name": "Sample User", "email": "minimum@example.com", "password": "12345678"})
+        minimum = c.post("/api/auth/register", json={"full_name": "Sample User", "email": "minimum@example.com", "password": "x" * 15})
         assert minimum.status_code == 201
         assert c.get("/api/dashboard").status_code == 401
         assert c.get("/api/history").status_code == 401
@@ -104,3 +104,22 @@ def test_upload_validation_csrf_and_database_unavailable(monkeypatch):
         conn = c.post("/api/databases/test", json={"database": "mysql"}, headers=csrf_headers(c))
         assert conn.status_code == 200
         assert conn.json()["status"] == "unavailable"
+
+def test_failed_schema_load_keeps_profile_and_validation_statistics():
+    with new_client() as c:
+        register_login(c, "schema-failure@example.com")
+        first = c.post("/api/etl/run", files={"file": ("same.csv", b"id,value\n1,one\n", "text/csv")},
+                       data={"database": "sqlite", "table_name": "stage_report"}, headers=csrf_headers(c))
+        assert first.status_code == 201
+        failed = c.post("/api/etl/run", files={"file": ("same.csv", b"id,other\n2,two\n", "text/csv")},
+                        data={"database": "sqlite", "table_name": "stage_report"}, headers=csrf_headers(c))
+        body = failed.json()
+        assert body["execution_status"] == "failed"
+        assert body["total_records"] == 1
+        assert body["valid_records"] == 1
+        assert body["profile"]["total_records"] == 1
+        assert body["stages"]["extraction"] == "passed"
+        assert body["stages"]["profiling"] == "passed"
+        assert body["stages"]["validation"] == "passed"
+        assert body["stages"]["schema_validation"] == "failed"
+        assert body["stages"]["database_loading"] == "not_started"

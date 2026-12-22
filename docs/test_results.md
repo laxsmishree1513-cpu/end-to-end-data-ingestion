@@ -1,46 +1,37 @@
 # Test results and final summary
 
-Execution date: **2026-12-22** (Windows, Python 3.12.10).
+Execution date: **2026-12-22** on Windows, Python 3.12.10.
 
-## Automated Python suite
+## Automated tests
 
-Command:
+`python -m pytest -q` completed with **25 passed, 0 failed** in 6.02 seconds. One non-failing warning remains: Starlette reports its current `httpx` TestClient adapter is deprecated. Tests use isolated temporary SQLite databases and files.
 
-```text
-python -m pytest -q
-```
+Coverage exercised CSV parsing/profiling/cleaning, delimiter and BOM handling, Unicode and multiline values, invalid data quarantine, size limits, auth/password boundaries, CSRF, repeat execution, user isolation, downloads, schema mismatch handling, transaction rollback, failed-load report retention, and schema preflight without unintended table creation.
 
-Actual final output:
+## Frontend checks
 
-```text
-..............                                                           [100%]
-17 passed, 1 warning in 10.30s
-```
+- `npm ci`: passed after restarting the Vite dev server; 68 packages audited, 0 vulnerabilities reported by npm.
+- `npm run lint`: passed with no lint diagnostics.
+- `npm run build`: passed using Vite 8.4.5. The JavaScript chunk is 663.56 kB minified and 198.12 kB gzip, above the 500 kB advisory.
+- `http://localhost:5173/`: HTTP 200 in the running local development server.
+- Browser automation, viewport-specific layout checks, and browser console/network inspection were not executed.
 
-The single warning is from the installed Starlette TestClient adapter noting that its current `httpx` integration is deprecated. There were no failing tests. The test cases include the supervisor's 11 scenarios plus employee compatibility, auth/authorization, schema safety, and rollback.
+## API and CLI checks
 
-## Frontend build
+The FastAPI integration tests passed registration/login, cookie flags, invalid token, logout, protected routes, CSRF, upload validation, API execution, history/results/download, cross-user denial, repeated ingestion, and schema-failure statistics. The running `http://localhost:8000/api/health` endpoint returned HTTP 200.
 
-Command: `npm run build` from `frontend/`.
+The standalone CLI was run twice on `employee.csv` against a temporary SQLite DB and `final_test` table. First run: 13 input, 11 inserted, 2 rejected, success. Repeat: 0 inserted, 11 existing skipped, 2 rejected, success. The output included stage states and rejection reasons. The isolated database was created under the system temporary directory.
 
-Actual result: Vite 8.4.5 production build **succeeded**. Vite emitted a non-failing warning that the minified JavaScript chunk is over 500 kB (663.56 kB before gzip; 198.12 kB gzip). Code splitting is a future optimization.
+## Database status
 
-## Live local smoke check
+- **SQLite — PASS:** API tests, CLI insert/repeat, actual SQL row count, schema checks, and transaction rollback passed.
+- **MySQL — BLOCKED:** no live server or credentials. The new-key counting regression is unit-tested, but advisory-lock behavior and full ingestion need a real MySQL run.
+- **PostgreSQL — BLOCKED:** no live server or credentials; no successful connection is claimed.
 
-Uvicorn and Vite development servers were started from the project directory. `http://localhost:8000/api/health`, `http://localhost:8000/docs`, and `http://localhost:5173/` each returned HTTP 200. Both development processes were stopped after verification.
+## Performance
 
-## Actual SQLite CLI evidence
+A deterministic 100,000-row SQLite core pipeline run passed with 100,000 reported inserts and 100,000 rows from SQL `COUNT(*)`. It took 122.968 seconds; Python-traced peak memory was 121,265,646 bytes. Details and methodology are in [`performance_report.md`](performance_report.md).
 
-The final-code `employee.csv` CLI run reported 13 rows, 11 inserted, 2 rejected, 0 exact duplicate rows removed, success, and 0 existing rows skipped. SQL verification returned 11 rows in `employee_demo_release`; the rejected CSV had 2 rows. A second run reported 0 inserted and 11 existing records skipped. Rejection reasons were one invalid numeric age and one invalid joining date. See [data quality report](data_quality_report.md) and [ingestion validation report](ingestion_validation_report.md).
+## Readiness
 
-The existing employee-specific cleaner was separately run to a temporary directory and produced 4 valid and 9 rejected rows, matching the original behavior.
-
-## Database connectivity
-
-- SQLite: actual CLI ingestion, repeat run, and table count succeeded.
-- MySQL: live service/credentials were not configured. Automated connection test used local port 1 and received the expected sanitized `unavailable` result.
-- PostgreSQL: live service/credentials were not configured; no success is claimed.
-
-## Final status
-
-All automated cases recorded in [`test_cases.xlsx`](test_cases.xlsx) passed. Frontend-to-backend registration/session/upload/run/results/download paths passed through the API integration tests. Browser automation, live MySQL/PostgreSQL, and AWS EC2 deployment remain outside the verified environment.
+Local SQLite demonstration and critical automated checks pass. Submission remains conditional on live MySQL/PostgreSQL verification if those are required by the evaluator, and browser automation remains untested. AWS deployment is not implemented (stretch goal). See the [test workbook](test_cases.xlsx), [defect report](defect_report.md), and [final validation report](final_validation_report.md).

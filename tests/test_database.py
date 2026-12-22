@@ -1,13 +1,18 @@
 import os
 import pytest
-from sqlalchemy import CheckConstraint, Column, Integer, MetaData, String, Table, create_engine, text
+from sqlalchemy import CheckConstraint, Column, Integer, MetaData, String, Table, create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
-from database import load_rows, load_tables
+from database import _new_hashes_to_insert, load_rows, load_tables
 from backend.database import metadata_engine
 
 def test_metadata_sqlite_enforces_foreign_keys():
     with metadata_engine.connect() as conn:
         assert conn.execute(text("PRAGMA foreign_keys")).scalar_one() == 1
+
+def test_new_hash_count_does_not_depend_on_mysql_affected_rowcount():
+    # MySQL can report 2 affected rows for an ON DUPLICATE KEY UPDATE.
+    # The loader's metric instead counts distinct keys absent before insertion.
+    assert _new_hashes_to_insert(["new", "already", "new"], {"already"}) == {"new"}
 
 def test_schema_mismatch_is_rejected_without_modifying_existing_table():
     url = os.environ["ETL_SQLITE_URL"]
@@ -17,6 +22,20 @@ def test_schema_mismatch_is_rejected_without_modifying_existing_table():
     engine = create_engine(url)
     with engine.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM schema_demo")).scalar_one() == 1
+    engine.dispose()
+
+def test_schema_preflight_does_not_create_other_tables_before_mismatch():
+    url = os.environ["ETL_SQLITE_URL"]
+    load_rows(url, "preflight_bad", ["value"], [{"value": "first"}])
+    with pytest.raises(ValueError, match="schema mismatch"):
+        load_tables(url, {
+            "preflight_new": (["value"], [{"value": "would otherwise create"}]),
+            "preflight_bad": (["other"], [{"other": "schema mismatch"}]),
+        })
+    engine = create_engine(url)
+    with engine.connect() as conn:
+        assert not inspect(engine).has_table("preflight_new")
+        assert conn.execute(text("SELECT COUNT(*) FROM preflight_bad")).scalar_one() == 1
     engine.dispose()
 
 def test_incompatible_destination_data_type_is_rejected():

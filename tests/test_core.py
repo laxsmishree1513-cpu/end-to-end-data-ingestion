@@ -41,6 +41,31 @@ def test_delimiter_and_bom(tmp_path):
     assert result["delimiter"] == ";"
     assert result["columns"] == ["name", "department"]
 
+@pytest.mark.parametrize("delimiter", ["\t", "|"])
+def test_tab_pipe_delimiters_and_trimmed_headers(tmp_path, delimiter):
+    path = write(tmp_path / "delimited.csv", f" name {delimiter}amount\n Ada {delimiter}2\n")
+    result = process_csv(path)
+    assert result["delimiter"] == delimiter
+    assert result["columns"] == ["name", "amount"]
+    assert result["cleaned"][0] == {"name": "Ada", "amount": "2"}
+
+def test_unicode_quoted_multiline_and_normalized_duplicate_rows(tmp_path):
+    path = write(tmp_path / "unicode.csv", 'name,note\n"Zoë","line one, with comma\nand line two"\n" Ada ",hello\nAda,hello\n')
+    result = process_csv(path)
+    assert result["cleaned"][0]["name"] == "Zoë"
+    assert result["cleaned"][0]["note"].replace("\r\n", "\n") == "line one, with comma\nand line two"
+    assert result["duplicate_records"] == 1
+
+def test_malformed_csv_extra_field_is_rejected(tmp_path):
+    path = write(tmp_path / "malformed.csv", "id,value\n1,ok,extra\n")
+    with pytest.raises(ETLError, match="more fields"):
+        process_csv(path)
+
+def test_ambiguous_slash_date_is_month_first_and_iso_date_is_supported(tmp_path):
+    path = write(tmp_path / "dates.csv", "event_date\n03/04/2024\n2024-12-31\n")
+    result = process_csv(path)
+    assert [row["event_date"] for row in result["cleaned"]] == ["2024-03-04", "2024-12-31"]
+
 def test_invalid_format_and_large_file_limit(tmp_path):
     txt = tmp_path / "wrong.txt"; txt.write_text("a,b\n1,2", encoding="utf-8")
     with pytest.raises(ETLError, match="Only CSV"):

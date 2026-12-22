@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine, event, inspect, text
+from sqlalchemy import Column, Integer, MetaData, String, Table, Text, create_engine, event, inspect, text
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -84,9 +84,10 @@ def _prepare_table(engine: Engine, table_name: str, columns: list[str], rows: li
         if re.search(r"phone|postal|zipcode|(^|_)(zip|code|id)($|_)", c.casefold()): return False
         vals = [r.get(c, "") for r in rows if r.get(c, "") not in (None, "")]
         return bool(vals) and all(re.fullmatch(r"[+-]?\d+", str(v)) for v in vals)
+    integer_columns = {c for c in columns if is_integer_column(c)}
     if existing is None:
         metadata = MetaData()
-        inferred = [Column(safe_identifier(c), Integer() if is_integer_column(c) else String(4096), nullable=True) for c in columns]
+        inferred = [Column(safe_identifier(c), Integer() if c in integer_columns else Text(), nullable=True) for c in columns]
         Table(table_name, metadata, Column("_etl_hash", String(64), primary_key=True), *inferred)
         metadata.create_all(engine)
     else:
@@ -99,7 +100,7 @@ def _prepare_table(engine: Engine, table_name: str, columns: list[str], rows: li
             values = [r.get(source_name, "") for r in rows if r.get(source_name, "") not in (None, "")]
             if not values:
                 continue
-            expected_integer = is_integer_column(source_name)
+            expected_integer = source_name in integer_columns
             if expected_integer != (column["type"].__class__.__name__.lower() == "integer"):
                 raise ValueError("Destination data type mismatch; existing table was not modified.")
     target = Table(table_name, MetaData(), autoload_with=engine)
@@ -107,7 +108,7 @@ def _prepare_table(engine: Engine, table_name: str, columns: list[str], rows: li
     for row in rows:
         clean = {safe_identifier(k): row.get(k) for k in columns}
         for c in columns:
-            if is_integer_column(c) and clean[safe_identifier(c)] not in (None, ""):
+            if c in integer_columns and clean[safe_identifier(c)] not in (None, ""):
                 clean[safe_identifier(c)] = int(clean[safe_identifier(c)])
         clean["_etl_hash"] = hashlib.sha256(json.dumps(clean, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         payload.append(clean)
@@ -123,7 +124,21 @@ def _insert_payload(engine: Engine, conn: Any, target: Table, payload: list[dict
         if stmt:
             query = stmt(target).values(batch)
             if dialect in {"sqlite", "postgresql"}: query = query.on_conflict_do_nothing(index_elements=["_etl_hash"])
-            elif dialect == "mysql": query = query.on_duplicate_key_update(_etl_hash=query.inserted._etl_hash)
+            elif dialect == "mysql":
+                # MySQL may report 2 affected rows for an ON DUPLICATE KEY UPDATE.
+                # Count hashes absent before the insert, never the driver's rowcount.
+                batch_hashes = list(dict.fromkeys(item["_etl_hash"] for item in batch))
+                present = set()
+                for hash_offset in range(0, len(batch_hashes), 500):
+                    chunk = batch_hashes[hash_offset:hash_offset + 500]
+                    present.update(conn.execute(
+                        target.select().with_only_columns(target.c._etl_hash).where(target.c._etl_hash.in_(chunk))
+                    ).scalars())
+                new_hashes = _new_hashes_to_insert(batch_hashes, present)
+                query = query.on_duplicate_key_update(_etl_hash=query.inserted._etl_hash)
+                conn.execute(query)
+                inserted += len(new_hashes)
+                continue
             result = conn.execute(query)
             inserted += result.rowcount if result.rowcount >= 0 else 0
         else:
@@ -134,24 +149,48 @@ def _insert_payload(engine: Engine, conn: Any, target: Table, payload: list[dict
     return inserted
 
 
-def load_tables(url: str, tables: dict[str, tuple[list[str], list[dict[str, Any]]]]) -> dict[str, dict[str, Any]]:
+def _new_hashes_to_insert(batch_hashes: list[str], existing_hashes: set[str]) -> set[str]:
+    """Count unique batch keys missing from the destination, independent of driver rowcount."""
+    return set(batch_hashes).difference(existing_hashes)
+
+
+def load_tables(url: str, tables: dict[str, tuple[list[str], list[dict[str, Any]]]], *, on_schema_validated: Any = None) -> dict[str, dict[str, Any]]:
     """Prepare destination schemas then atomically insert all supplied tables."""
     engine = make_engine(url)
     try:
-        prepared = {name: _prepare_table(engine, name, columns, rows) for name, (columns, rows) in tables.items()}
+        inspector = inspect(engine)
+        # Validate all existing destination schemas before creating any new
+        # table, so a later mismatch cannot leave an unrelated empty table.
+        ordered_names = sorted(tables, key=lambda name: (not inspector.has_table(name), name))
+        prepared = {name: _prepare_table(engine, name, *tables[name]) for name in ordered_names}
         inserted: dict[str, int] = {}
-        with engine.begin() as conn:
-            for name, (target, payload) in prepared.items():
-                inserted[name] = _insert_payload(engine, conn, target, payload)
+        with engine.connect() as conn:
+            locks = []
+            with conn.begin():
+                try:
+                    if engine.dialect.name == "mysql":
+                        for name in sorted(prepared):
+                            lock_name = "etl:" + hashlib.sha256(name.encode()).hexdigest()[:60]
+                            if conn.execute(text("SELECT GET_LOCK(:name, 30)"), {"name": lock_name}).scalar_one() != 1:
+                                raise TimeoutError("Could not acquire destination table ingestion lock.")
+                            locks.append(lock_name)
+                    if on_schema_validated:
+                        on_schema_validated()
+                    for name, (target, payload) in prepared.items():
+                        inserted[name] = _insert_payload(engine, conn, target, payload)
+                finally:
+                    if engine.dialect.name == "mysql":
+                        for lock_name in reversed(locks):
+                            conn.execute(text("SELECT RELEASE_LOCK(:name)"), {"name": lock_name})
         return {name: {"inserted_records": inserted[name], "existing_records_skipped": len(tables[name][1]) - inserted[name],
                        "table_name": name, "schema_validation": "passed"} for name in tables}
     finally:
         engine.dispose()
 
 
-def load_rows(url: str, table_name: str, columns: list[str], rows: list[dict[str, Any]]) -> dict[str, Any]:
+def load_rows(url: str, table_name: str, columns: list[str], rows: list[dict[str, Any]], *, on_schema_validated: Any = None) -> dict[str, Any]:
     """Create a table and insert normalized rows transactionally with row-hash idempotency."""
-    return load_tables(url, {table_name: (columns, rows)})[table_name]
+    return load_tables(url, {table_name: (columns, rows)}, on_schema_validated=on_schema_validated)[table_name]
 
 
 def test_connection(kind: str) -> dict[str, str]:

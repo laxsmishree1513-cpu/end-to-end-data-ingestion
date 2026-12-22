@@ -1,0 +1,7 @@
+# API validation report
+
+The FastAPI `TestClient` suite passed local health-related/authenticated API integration paths for registration, login, `/me` behavior through session tests, logout, dashboard/history/results/download, database test, preview validation, and ETL run. It verifies cookie/CSRF behavior and ownership enforcement.
+
+The integrated user flow covered register/login, SQLite pipeline run, actual structured results, repeat execution (0 newly inserted and existing rows skipped), profile report download, processed CSV download, history persistence during the test client session, and cross-user denial. A schema-mismatch run returned a failed execution report while retaining input/profile/valid counts and stage status.
+
+The live health URL returned HTTP 200. The route-level database-unavailable check used MySQL port 1 and returned a sanitized unavailable status. Browser-origin CORS behavior, actual external connections, concurrent HTTP load, and Playwright checks were not run. The API run endpoint records ETL failure in the result body with HTTP 201 because it successfully created a history resource; clients must inspect `execution_status`.

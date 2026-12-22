@@ -20,29 +20,45 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     start = time.perf_counter()
     output = Path(args.output_dir); output.mkdir(parents=True, exist_ok=True)
+    result = {"columns": [], "records": [], "cleaned": [], "rejected": [], "duplicate_records": 0, "profile": {}}
+    loaded = {"inserted_records": 0, "existing_records_skipped": 0, "table_name": args.table or ""}
+    stages = {"extraction": "not_started", "profiling": "not_started", "validation": "not_started",
+              "schema_validation": "not_started", "database_loading": "not_started"}
     try:
         required = [x.strip() for x in os.getenv("ETL_REQUIRED_COLUMNS", "").split(",") if x.strip()]
+        stages["extraction"] = "in_progress"
         result = process_csv(args.input, required_columns=required)
+        stages.update(extraction="passed", profiling="passed",
+                      validation="passed_with_rejections" if result["rejected"] else "passed")
         write_csv(output / "cleaned.csv", result["columns"], result["cleaned"])
         write_csv(output / "rejected.csv", result["columns"], result["rejected"])
         table = safe_identifier(args.table or Path(args.input).stem)
-        loaded = load_rows(destination_url(args.database), table, result["columns"], result["cleaned"])
+        url = destination_url(args.database)
+        stages["schema_validation"] = "in_progress"
+        stages["database_loading"] = "in_progress"
+        def schema_validated() -> None:
+            stages["schema_validation"] = "passed"
+        loaded = load_rows(url, table, result["columns"], result["cleaned"], on_schema_validated=schema_validated)
+        stages["database_loading"] = "passed"
         status, error = "success", None
     except (ETLError, ValueError) as exc:
         status, error = "failed", str(exc)
-        result = {"columns": [], "records": [], "cleaned": [], "rejected": [], "duplicate_records": 0}
-        loaded = {"inserted_records": 0, "existing_records_skipped": 0, "table_name": args.table or ""}
+        if stages["extraction"] == "in_progress": stages["extraction"] = "failed"
+        if stages["schema_validation"] == "in_progress": stages["schema_validation"] = "failed"
+        if stages["database_loading"] == "in_progress": stages["database_loading"] = "failed" if stages["schema_validation"] == "passed" else "not_started"
     except Exception as exc:
         logging.exception("CLI ingestion failed")
         status, error = "failed", "Database connection or ingestion failed; see logs for details."
-        result = {"columns": [], "records": [], "cleaned": [], "rejected": [], "duplicate_records": 0}
-        loaded = {"inserted_records": 0, "existing_records_skipped": 0, "table_name": args.table or ""}
+        if stages["extraction"] == "in_progress": stages["extraction"] = "failed"
+        if stages["schema_validation"] == "in_progress": stages["schema_validation"] = "failed"
+        if stages["database_loading"] == "in_progress": stages["database_loading"] = "failed" if stages["schema_validation"] == "passed" else "not_started"
     duration = round(time.perf_counter() - start, 4)
     report = {"input_filename": Path(args.input).name, "total_records": len(result["records"]),
               "records_loaded": loaded["inserted_records"], "rejected_records": len(result["rejected"]),
               "duplicates_removed": result["duplicate_records"], "existing_records_skipped": loaded["existing_records_skipped"],
               "selected_database": args.database, "execution_status": status, "execution_duration": duration,
-              "rejection_reasons": result.get("report", {}).get("rejection_reasons", {}), "table_name": loaded["table_name"], "error": error}
+              "rejection_reasons": result.get("report", {}).get("rejection_reasons", {}), "table_name": loaded["table_name"],
+              "stages": stages, "error": error}
     input_cells = len(result["records"]) * len(result.get("columns", []))
     output_cells = len(result["cleaned"]) * len(result.get("columns", []))
     missing_before = result.get("missing_before", 0); missing_after = result.get("missing_after", 0)

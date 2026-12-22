@@ -39,7 +39,7 @@ app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True
 class RegisterPayload(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
     email: str = Field(min_length=3, max_length=320)
-    password: str = Field(min_length=8, max_length=256)
+    password: str = Field(min_length=15, max_length=256)
     @field_validator("full_name")
     @classmethod
     def trim_name(cls, v: str) -> str:

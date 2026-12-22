@@ -42,7 +42,8 @@ def _read_csv(path: str | Path) -> tuple[list[str], list[dict[str, str]], str]:
                 dialect = csv.excel
             stream.seek(0)
             reader = csv.DictReader(stream, dialect=dialect)
-            columns = [str(c).strip() for c in (reader.fieldnames or [])]
+            raw_columns = [str(c) for c in (reader.fieldnames or [])]
+            columns = [c.strip() for c in raw_columns]
             if not columns or any(not c for c in columns):
                 raise ETLError("CSV must contain a header row with non-empty column names.")
             if len(set(columns)) != len(columns):
@@ -51,7 +52,7 @@ def _read_csv(path: str | Path) -> tuple[list[str], list[dict[str, str]], str]:
             for line, row in enumerate(reader, start=2):
                 if None in row:
                     raise ETLError(f"Row {line} has more fields than the CSV header.")
-                records.append({column: (row.get(column) or "") for column in columns})
+                records.append({column: (row.get(raw) or "") for raw, column in zip(raw_columns, columns)})
             return columns, records, dialect.delimiter
     except UnicodeDecodeError as exc:
         raise ETLError("CSV encoding is unsupported; save the file as UTF-8.") from exc
@@ -84,7 +85,21 @@ def _kind(values: list[str]) -> str:
 
 def _parse_date(value: str) -> date | datetime | None:
     candidate = value.strip()
-    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%m/%d/%Y", "%d/%m/%Y", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M:%S%z"):
+    # Skip expensive strptime attempts for ordinary text. Keep format order
+    # deterministic (month-first for ambiguous slash dates, as before).
+    if re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", candidate):
+        formats = ("%Y-%m-%d",)
+    elif re.fullmatch(r"\d{4}/\d{1,2}/\d{1,2}", candidate):
+        formats = ("%Y/%m/%d",)
+    elif re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", candidate):
+        formats = ("%m/%d/%Y", "%d/%m/%Y")
+    elif re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", candidate):
+        formats = ("%Y-%m-%d %H:%M:%S",)
+    elif re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:?\d{2})?", candidate):
+        formats = ("%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S")
+    else:
+        return None
+    for fmt in formats:
         try:
             return datetime.strptime(candidate, fmt) if "%H" in fmt or "%T" in fmt else datetime.strptime(candidate, fmt).date()
         except ValueError:

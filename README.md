@@ -33,7 +33,7 @@ Or use `.start.ps1` at the repository root to open both development servers. Ope
 - API health: http://localhost:8000/api/health
 - API docs: http://localhost:8000/docs
 
-Register using a password of at least 8 characters. SQLite is ready by default. MySQL and PostgreSQL require their respective `MYSQL_*` or `POSTGRES_*` values in `.env`. Use one hostname consistently (`localhost`) so the browser sends local cookies.
+Register using a password of at least 15 characters. SQLite is ready by default. MySQL and PostgreSQL require their respective `MYSQL_*` or `POSTGRES_*` values in `.env`. Use one hostname consistently (`localhost`) so the browser sends local cookies.
 
 ## CLI
 
