@@ -1,0 +1,163 @@
+"""SQLAlchemy metadata and ETL destination database helpers."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine, event, inspect, text
+from sqlalchemy.dialects.mysql import insert as mysql_insert
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.engine import Engine
+
+ROOT = Path(__file__).resolve().parent
+DATA_DIR = Path(os.getenv("DATA_DIR", str(ROOT / "data")))
+META_URL = os.getenv("META_DATABASE_URL", f"sqlite:///{(DATA_DIR / 'metadata.db').as_posix()}")
+
+
+def make_engine(url: str) -> Engine:
+    if url.startswith("sqlite"):
+        if ":memory:" not in url:
+            Path(url.split("///", 1)[1]).parent.mkdir(parents=True, exist_ok=True)
+        engine = create_engine(url, connect_args={"check_same_thread": False})
+        @event.listens_for(engine, "connect")
+        def enable_foreign_keys(dbapi_connection: Any, _: Any) -> None:
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+        return engine
+    if url.startswith("mysql"):
+        return create_engine(url, pool_pre_ping=True, pool_recycle=1800, connect_args={"connect_timeout": 5})
+    if url.startswith("postgresql"):
+        return create_engine(url, pool_pre_ping=True, pool_recycle=1800, connect_args={"connect_timeout": 5})
+    return create_engine(url, pool_pre_ping=True, pool_recycle=1800)
+
+
+metadata_engine = make_engine(META_URL)
+
+
+def destination_url(kind: str) -> str:
+    kind = kind.lower()
+    if kind == "sqlite":
+        return os.getenv("ETL_SQLITE_URL", f"sqlite:///{(DATA_DIR / 'destinations.sqlite3').as_posix()}")
+    if kind == "mysql":
+        user, password = os.getenv("MYSQL_USER"), os.getenv("MYSQL_PASSWORD")
+        host, port, db = os.getenv("MYSQL_HOST", "localhost"), os.getenv("MYSQL_PORT", "3306"), os.getenv("MYSQL_DATABASE")
+        if not all((user, password, db)): raise ValueError("MySQL credentials are not configured.")
+        from urllib.parse import quote_plus
+        return f"mysql+pymysql://{quote_plus(user)}:{quote_plus(password)}@{host}:{port}/{db}"
+    if kind == "postgresql":
+        user, password = os.getenv("POSTGRES_USER"), os.getenv("POSTGRES_PASSWORD")
+        host, port, db = os.getenv("POSTGRES_HOST", "localhost"), os.getenv("POSTGRES_PORT", "5432"), os.getenv("POSTGRES_DATABASE")
+        if not all((user, password, db)): raise ValueError("PostgreSQL credentials are not configured.")
+        from urllib.parse import quote_plus
+        return f"postgresql+psycopg://{quote_plus(user)}:{quote_plus(password)}@{host}:{port}/{db}"
+    raise ValueError("Unsupported database type.")
+
+
+def safe_identifier(value: str, *, max_length: int = 50) -> str:
+    normalized = re.sub(r"[^A-Za-z0-9_]+", "_", value.strip()).strip("_").lower()
+    if not normalized or not re.match(r"^[a-z_]", normalized): normalized = f"t_{normalized}"
+    if len(normalized) > max_length:
+        suffix = hashlib.sha256(normalized.encode()).hexdigest()[:8]
+        normalized = normalized[:max_length - 9] + "_" + suffix
+    return normalized
+
+
+def isolated_table(user_id: int | None, name: str) -> str:
+    clean = safe_identifier(name)
+    return safe_identifier(f"u{user_id}_{clean}") if user_id is not None else clean
+
+
+def _prepare_table(engine: Engine, table_name: str, columns: list[str], rows: list[dict[str, Any]]) -> tuple[Table, list[dict[str, Any]]]:
+    if not re.fullmatch(r"[a-z_][a-z0-9_]{0,49}", table_name):
+        raise ValueError("Invalid destination table identifier.")
+    existing = inspect(engine).get_columns(table_name) if inspect(engine).has_table(table_name) else None
+    expected = [safe_identifier(c) for c in columns]
+    if len(set(expected)) != len(expected) or "_etl_hash" in expected:
+        raise ValueError("CSV column names collide after SQL-safe normalization.")
+    def is_integer_column(c: str) -> bool:
+        if re.search(r"phone|postal|zipcode|(^|_)(zip|code|id)($|_)", c.casefold()): return False
+        vals = [r.get(c, "") for r in rows if r.get(c, "") not in (None, "")]
+        return bool(vals) and all(re.fullmatch(r"[+-]?\d+", str(v)) for v in vals)
+    if existing is None:
+        metadata = MetaData()
+        inferred = [Column(safe_identifier(c), Integer() if is_integer_column(c) else String(4096), nullable=True) for c in columns]
+        Table(table_name, metadata, Column("_etl_hash", String(64), primary_key=True), *inferred)
+        metadata.create_all(engine)
+    else:
+        actual = [c["name"] for c in existing if c["name"] != "_etl_hash"]
+        if actual != expected or not any(c["name"] == "_etl_hash" for c in existing):
+            raise ValueError("Destination schema mismatch; existing table was not modified.")
+        for column in existing:
+            if column["name"] == "_etl_hash": continue
+            source_name = columns[expected.index(column["name"])]
+            values = [r.get(source_name, "") for r in rows if r.get(source_name, "") not in (None, "")]
+            if not values:
+                continue
+            expected_integer = is_integer_column(source_name)
+            if expected_integer != (column["type"].__class__.__name__.lower() == "integer"):
+                raise ValueError("Destination data type mismatch; existing table was not modified.")
+    target = Table(table_name, MetaData(), autoload_with=engine)
+    payload = []
+    for row in rows:
+        clean = {safe_identifier(k): row.get(k) for k in columns}
+        for c in columns:
+            if is_integer_column(c) and clean[safe_identifier(c)] not in (None, ""):
+                clean[safe_identifier(c)] = int(clean[safe_identifier(c)])
+        clean["_etl_hash"] = hashlib.sha256(json.dumps(clean, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        payload.append(clean)
+    return target, payload
+
+
+def _insert_payload(engine: Engine, conn: Any, target: Table, payload: list[dict[str, Any]]) -> int:
+    inserted = 0
+    for offset in range(0, len(payload), 500):
+        batch = payload[offset:offset + 500]
+        dialect = engine.dialect.name
+        stmt = {"sqlite": sqlite_insert, "postgresql": pg_insert, "mysql": mysql_insert}.get(dialect)
+        if stmt:
+            query = stmt(target).values(batch)
+            if dialect in {"sqlite", "postgresql"}: query = query.on_conflict_do_nothing(index_elements=["_etl_hash"])
+            elif dialect == "mysql": query = query.on_duplicate_key_update(_etl_hash=query.inserted._etl_hash)
+            result = conn.execute(query)
+            inserted += result.rowcount if result.rowcount >= 0 else 0
+        else:
+            for item in batch:
+                exists = conn.execute(target.select().where(target.c._etl_hash == item["_etl_hash"])).first()
+                if not exists:
+                    conn.execute(target.insert().values(**item)); inserted += 1
+    return inserted
+
+
+def load_tables(url: str, tables: dict[str, tuple[list[str], list[dict[str, Any]]]]) -> dict[str, dict[str, Any]]:
+    """Prepare destination schemas then atomically insert all supplied tables."""
+    engine = make_engine(url)
+    try:
+        prepared = {name: _prepare_table(engine, name, columns, rows) for name, (columns, rows) in tables.items()}
+        inserted: dict[str, int] = {}
+        with engine.begin() as conn:
+            for name, (target, payload) in prepared.items():
+                inserted[name] = _insert_payload(engine, conn, target, payload)
+        return {name: {"inserted_records": inserted[name], "existing_records_skipped": len(tables[name][1]) - inserted[name],
+                       "table_name": name, "schema_validation": "passed"} for name in tables}
+    finally:
+        engine.dispose()
+
+
+def load_rows(url: str, table_name: str, columns: list[str], rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Create a table and insert normalized rows transactionally with row-hash idempotency."""
+    return load_tables(url, {table_name: (columns, rows)})[table_name]
+
+
+def test_connection(kind: str) -> dict[str, str]:
+    engine = make_engine(destination_url(kind))
+    try:
+        with engine.connect() as conn: conn.execute(text("SELECT 1"))
+        return {"database": kind, "status": "connected"}
+    finally:
+        engine.dispose()

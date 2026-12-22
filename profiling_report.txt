@@ -1,18 +1,27 @@
-
 SOURCE DATA PROFILING REPORT
 ============================
+Dataset: employee.csv
+Records: 13
+Columns: 10
+Exact duplicate rows: 0
 
-Dataset Name: Employee Records Dataset
+COLUMN SUMMARY
+--------------
+employee_id | type=integer | missing=0 (0.0%) | unique=12 | repeated=1
+name | type=text | missing=1 (7.69%) | unique=11 | repeated=1
+age | type=integer | missing=1 (7.69%) | unique=12 | repeated=0
+department | type=text | missing=1 (7.69%) | unique=3 | repeated=9
+salary | type=integer | missing=0 (0.0%) | unique=11 | repeated=2
+phone_number | type=integer | missing=0 (0.0%) | unique=11 | repeated=2
+email | type=text | missing=0 (0.0%) | unique=13 | repeated=0
+address | type=text | missing=1 (7.69%) | unique=6 | repeated=6
+designation | type=text | missing=0 (0.0%) | unique=6 | repeated=7
+joining_date | type=date/time | missing=0 (0.0%) | unique=12 | repeated=1
 
-Total Records: 6
-Total Columns: 5
-
-DATA QUALITY CHECKS
--------------------
-Missing Ages: 1
-Invalid Ages: 2
-Duplicate Employee IDs: 1
-
-DEPARTMENTS FOUND
------------------
-{'hr', 'HR', 'Finance', 'IT'}
+QUALITY ISSUES
+- employee_id: 1 duplicate value(s)
+- name: 1 missing value(s)
+- age: 1 missing value(s)
+- department: 1 missing value(s)
+- phone_number: 2 duplicate value(s)
+- address: 1 missing value(s)

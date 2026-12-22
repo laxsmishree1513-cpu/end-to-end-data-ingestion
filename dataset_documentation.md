@@ -1,39 +1,21 @@
+# Demo dataset documentation
 
-# Dataset Documentation
+The repository contains small synthetic employee samples for demonstrating CSV handling. They are not production or personal data.
 
-## 1. Dataset Name
-Employee Records Dataset
+## `employee.csv` — detailed employee sample
 
-## 2. Dataset Description
-This dataset contains sample employee information.
-It is used to understand CSV data ingestion and
-identify data quality issues.
+- 13 data rows, 10 columns, comma-delimited UTF-8 CSV.
+- Columns: `employee_id`, `name`, `age`, `department`, `salary`, `phone_number`, `email`, `address`, `designation`, `joining_date`.
+- Includes missing optional values, negative or non-numeric values, a duplicate employee ID, repeated phone values, a missing name/department, and an invalid date.
+- The generic ETL profile and `main.py` use this file by default. The legacy employee cleaner additionally applies explicit employee-specific rules and preserves its existing result (4 clean, 9 rejected).
 
-## 3. Column Information
+## `employees.csv` — compact employee sample
 
-| Column Name | Data Type | Description |
+- 6 data rows, 5 columns: employee ID, name, age, department, salary.
+- Includes a missing age, a negative age, repeated employee ID, and a case-only department inconsistency (`HR` / `hr`).
 
-| employee_id | Integer | Unique employee ID |
-| name | String | Employee name |
-| age | Integer | Employee age |
-| department | String | Employee department |
-| salary | Integer | Employee salary |
+## `employee_semicolon.csv` — delimiter sample
 
-## 4. Dataset Details
-- Total Records: 6
-- Total Columns: 5
-- File Format: CSV
-- Delimiter: Comma
-- Encoding: UTF-8
+- Small semicolon-delimited file used by `sniffer.py` to demonstrate delimiter detection.
 
-## 5. Data Quality Observations
-- Missing age values were found.
-- Negative age values were found.
-- Duplicate employee IDs were found.
-- Inconsistent department values were found,
-  such as HR and hr.
-
-## 6. Conclusion
-The dataset was inspected using Python.
-Several data quality issues were identified
-before proceeding to data cleansing.
+See [actual detailed source profile](docs/data_profiling_report.md) for the 13-row sample. Dataset-specific business rules are opt-in and documented in [data cleansing rules](docs/data_cleansing_rules.md).
