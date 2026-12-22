@@ -4,9 +4,9 @@ Execution date: **2026-12-22** on Windows, Python 3.12.10.
 
 ## Automated tests
 
-`python -m pytest -q` completed with **25 passed, 0 failed** in 6.02 seconds. One non-failing warning remains: Starlette reports its current `httpx` TestClient adapter is deprecated. Tests use isolated temporary SQLite databases and files.
+`python -m pytest -q` completed with **26 passed, 0 failed** in 6.02 seconds. One non-failing warning remains: Starlette reports its current `httpx` TestClient adapter is deprecated. Tests use isolated temporary SQLite databases and files.
 
-Coverage exercised CSV parsing/profiling/cleaning, delimiter and BOM handling, Unicode and multiline values, invalid data quarantine, size limits, auth/password boundaries, CSRF, repeat execution, user isolation, downloads, schema mismatch handling, transaction rollback, failed-load report retention, and schema preflight without unintended table creation.
+Coverage exercised CSV parsing/profiling/cleaning, delimiter and BOM handling, Unicode and multiline values, invalid data quarantine, size limits, auth/password boundaries, CSRF, repeat execution, user isolation, downloads, owner-only execution deletion and artifact cleanup, schema mismatch handling, transaction rollback, failed-load report retention, and schema preflight without unintended table creation.
 
 ## Frontend checks
 

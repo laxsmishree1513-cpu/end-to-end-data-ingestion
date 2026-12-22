@@ -6,7 +6,7 @@
 
 ## Actual results
 
-- Python: 25 passed, 0 failed, 1 deprecation warning (`python -m pytest -q`).
+- Python: 26 passed, 0 failed, 1 deprecation warning (`python -m pytest -q`).
 - Frontend lint: passed (`npm run lint`).
 - Clean frontend install: `npm ci` passed; npm reported 0 vulnerabilities.
 - Frontend production build: passed (`npm run build`), with Vite bundle-size advisory.

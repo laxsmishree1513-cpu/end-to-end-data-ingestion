@@ -1,5 +1,8 @@
 from fastapi.testclient import TestClient
 from backend.main import app
+from database import DATA_DIR
+from sqlalchemy import create_engine, text
+import os
 
 PASSWORD = "VerySecurePassword123!"
 
@@ -123,3 +126,26 @@ def test_failed_schema_load_keeps_profile_and_validation_statistics():
         assert body["stages"]["validation"] == "passed"
         assert body["stages"]["schema_validation"] == "failed"
         assert body["stages"]["database_loading"] == "not_started"
+
+def test_delete_execution_requires_csrf_and_owner_and_removes_private_files():
+    content = b"id,value\n1,one\n"
+    with new_client() as alice, new_client() as bob:
+        alice_user = register_login(alice, "delete-owner@example.com")
+        register_login(bob, "delete-other@example.com")
+        created = alice.post("/api/etl/run", files={"file": ("delete-me.csv", content, "text/csv")},
+                             data={"database": "sqlite"}, headers=csrf_headers(alice))
+        assert created.status_code == 201
+        run_id = created.json()["execution_id"]
+        run_dir = DATA_DIR / "users" / str(alice_user["id"]) / run_id
+        assert run_dir.is_dir()
+        assert alice.delete(f"/api/history/{run_id}").status_code == 403
+        assert bob.delete(f"/api/history/{run_id}", headers=csrf_headers(bob)).status_code == 404
+        deleted = alice.delete(f"/api/history/{run_id}", headers=csrf_headers(alice))
+        assert deleted.status_code == 204
+        assert not run_dir.exists()
+        assert alice.get(f"/api/results/{run_id}").status_code == 404
+        assert all(item["id"] != run_id for item in alice.get("/api/history").json()["items"])
+        engine = create_engine(os.environ["ETL_SQLITE_URL"])
+        with engine.connect() as conn:
+            assert conn.execute(text(f"SELECT COUNT(*) FROM {created.json()['table_name']}")).scalar_one() == 1
+        engine.dispose()

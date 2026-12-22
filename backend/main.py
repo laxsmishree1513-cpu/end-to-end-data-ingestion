@@ -1,5 +1,5 @@
 from __future__ import annotations
-import json, logging, os, secrets
+import json, logging, os, secrets, shutil
 from contextlib import asynccontextmanager
 from datetime import timezone
 from pathlib import Path
@@ -183,6 +183,30 @@ def history(user: CurrentUser, limit: int = 100, q: str = "", status: str = "") 
         rows = session.scalars(query).all()
         items = [history_item(r) for r in rows if (not q or q.casefold() in r.filename.casefold()) and (not status or r.status == status)]
         return {"items": items}
+
+@app.delete("/api/history/{run_id}", status_code=204)
+def delete_history_run(run_id: str, user: CurrentUser, _: Annotated[None, Depends(require_csrf)]) -> Response:
+    with SessionLocal() as session:
+        row = session.scalar(select(EtlRun).where(EtlRun.id == run_id, EtlRun.user_id == user.id))
+        if row is None:
+            raise HTTPException(404, "Execution not found.")
+        session.delete(row)
+        session.commit()
+
+    user_dir = (DATA_DIR / "users" / str(user.id)).resolve()
+    run_dir = (user_dir / run_id).resolve()
+    if run_dir.parent != user_dir:
+        logger.warning("Skipped unsafe execution cleanup for run %s and user %s", run_id, user.id)
+        return Response(status_code=204)
+    try:
+        shutil.rmtree(run_dir, ignore_errors=False)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        # Metadata deletion is authoritative; an orphaned private file must not
+        # turn a successfully deleted history item into a misleading failure.
+        logger.exception("Could not remove private files for deleted run %s and user %s", run_id, user.id)
+    return Response(status_code=204)
 
 def history_item(r: EtlRun) -> dict:
     return {"id": r.id, "filename": r.filename, "database_type": r.database_type, "table_name": r.table_name,
