@@ -31,8 +31,10 @@ def test_registration_duplicate_login_and_cookie_security():
 
 def test_password_minimum_and_unauthenticated_protection():
     with new_client() as c:
-        short = c.post("/api/auth/register", json={"full_name": "Sample User", "email": "short@example.com", "password": "short"})
+        short = c.post("/api/auth/register", json={"full_name": "Sample User", "email": "short@example.com", "password": "1234567"})
         assert short.status_code == 422
+        minimum = c.post("/api/auth/register", json={"full_name": "Sample User", "email": "minimum@example.com", "password": "12345678"})
+        assert minimum.status_code == 201
         assert c.get("/api/dashboard").status_code == 401
         assert c.get("/api/history").status_code == 401
 

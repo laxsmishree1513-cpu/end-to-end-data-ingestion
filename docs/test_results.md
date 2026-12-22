@@ -14,7 +14,7 @@ Actual final output:
 
 ```text
 ..............                                                           [100%]
-17 passed, 1 warning in 9.37s
+17 passed, 1 warning in 10.30s
 ```
 
 The single warning is from the installed Starlette TestClient adapter noting that its current `httpx` integration is deprecated. There were no failing tests. The test cases include the supervisor's 11 scenarios plus employee compatibility, auth/authorization, schema safety, and rollback.
