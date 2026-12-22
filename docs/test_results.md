@@ -32,6 +32,8 @@ The standalone CLI was run twice on `employee.csv` against a temporary SQLite DB
 
 A deterministic 100,000-row SQLite core pipeline run passed with 100,000 reported inserts and 100,000 rows from SQL `COUNT(*)`. It took 122.968 seconds; Python-traced peak memory was 121,265,646 bytes. Details and methodology are in [`performance_report.md`](performance_report.md).
 
+The public UCI Iris CSV was ingested twice through the CLI: first run read 150, removed 3 exact duplicate rows, inserted 147, and rejected 0; repeat inserted 0 and skipped 147. SQL count verified 147. See [`public_dataset_validation.md`](public_dataset_validation.md).
+
 ## Readiness
 
 Local SQLite demonstration and critical automated checks pass. Submission remains conditional on live MySQL/PostgreSQL verification if those are required by the evaluator, and browser automation remains untested. AWS deployment is not implemented (stretch goal). See the [test workbook](test_cases.xlsx), [defect report](defect_report.md), and [final validation report](final_validation_report.md).

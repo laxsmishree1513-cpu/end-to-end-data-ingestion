@@ -1,0 +1,28 @@
+{
+  "source_dataset": "UCI Iris",
+  "source_url": "https://archive.ics.uci.edu/static/public/53/iris.zip",
+  "archive_sha256": "d11fe30213d36434a0879aab7cb00ce3c812eb7ba2495874438abff7b7b762e9",
+  "csv_bytes": 4757,
+  "records_read": 150,
+  "first_inserted": 147,
+  "first_rejected": 0,
+  "first_duplicates_removed": 3,
+  "repeat_inserted": 0,
+  "repeat_skipped": 147,
+  "sql_count": 147,
+  "class_counts": [
+    [
+      "Iris-setosa",
+      48
+    ],
+    [
+      "Iris-versicolor",
+      50
+    ],
+    [
+      "Iris-virginica",
+      49
+    ]
+  ],
+  "status": "PASSED"
+}

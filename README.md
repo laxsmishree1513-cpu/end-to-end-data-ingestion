@@ -65,7 +65,7 @@ cd frontend
 npm run build
 ```
 
-Tests use temporary databases and files. MySQL and PostgreSQL connection tests need live instances and credentials; no successful connectivity is claimed without those. The supervisor's phases, test evidence, database model, actual profile report, and requirements traceability are documented under [`docs/`](docs/project_documentation.md).
+Tests use temporary databases and files. MySQL and PostgreSQL connection tests need live instances and credentials; no successful connectivity is claimed without those. The supervisor's phases, test evidence, database model, actual profile report, public UCI dataset run, and requirements traceability are documented under [`docs/`](docs/project_documentation.md).
 
 ## Security and GitHub
 

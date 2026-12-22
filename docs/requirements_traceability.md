@@ -20,4 +20,5 @@ Status is based on source inspection and actual test/run evidence. AWS is the su
 | Phase 5 official cases, pytest evidence and defect report | Complete for local SQLite scope | `tests/`, `docs/test_plan.md`, `docs/test_cases.xlsx`, `docs/test_results.md`, `docs/defect_report.md` | 26 passing pytest tests; workbook marks MySQL/PostgreSQL blocked and browser checks untested |
 | Phase 6 installation, architecture, schema, cleansing, results and GitHub hygiene | Complete | README, `docs/`, `.gitignore`, `.env.example` | Git status reviewed; ignored secrets/data not staged |
 | GitHub repository publish | Existing history published; validation changes pending | `origin` points at requested repository | Current validation changes are local and have not been pushed; user approval is required before publishing. |
+| Public released dataset end-to-end validation | Complete for SQLite CLI | `main.py`, `database.py`, `docs/public_dataset_validation.md` | UCI Iris actual first/repeat runs and SQL count; 147 loaded unique rows from 150 source instances |
 | AWS EC2 deployment | Not implemented (stretch goal) | — | No AWS resources or deployment evidence |
