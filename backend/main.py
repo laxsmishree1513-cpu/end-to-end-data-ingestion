@@ -34,7 +34,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="ETL Studio API", version="1.0.0", lifespan=lifespan)
 origins = [x.strip() for x in os.getenv("FRONTEND_ORIGINS", "http://localhost:5173").split(",") if x.strip()]
-app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True, allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Content-Type", "X-CSRF-Token"])
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True, allow_methods=["GET", "POST", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "X-CSRF-Token"])
 
 class RegisterPayload(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)

@@ -7,6 +7,7 @@
 - Duplicate registration, invalid credentials, tampered token, unauthenticated protected routes, logout and CSRF denial are covered by pytest.
 - Cross-user result and download access is denied; execution history is scoped to the authenticated user.
 - Execution deletion requires CSRF and ownership; one user's delete request cannot remove another user's run.
+- Playwright verified the browser sends the CSRF-protected delete request through the explicit CORS policy and authenticated session.
 - Upload extension/size checks, custom table handling, safe SQL identifiers, sanitized unavailable-database response, and ownership-bound file paths are exercised in code and tests.
 - Destination data is inserted with SQLAlchemy parameterized expressions. No arbitrary SQL endpoint exists.
 

@@ -3,7 +3,7 @@ import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useNavigate, use
 import { Activity, AlertCircle, ArrowDownToLine, ArrowRight, BarChart3, Check, ChevronDown, CircleHelp, Clock3, Database, FileSpreadsheet, Files, Gauge, HardDrive, LayoutDashboard, LogOut, Menu, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Trash2, UploadCloud, UserRound, X } from 'lucide-react'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 
-const API = 'http://localhost:8000/api'
+const API = import.meta.env.VITE_API_URL || 'http://localhost:8000/api'
 function csrf() { return decodeURIComponent(document.cookie.split('; ').find(x => x.startsWith('etl_csrf='))?.split('=').slice(1).join('=') || '') }
 async function request(path, options = {}) {
   const headers = new Headers(options.headers || {})

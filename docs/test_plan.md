@@ -10,7 +10,8 @@ Verify the supervisor's phases 1–6, including source profiling, cleansing and 
 - FastAPI `TestClient` tests registration, duplicate email, login, cookies, CSRF, session errors, user isolation, upload, execution, history, results, download, and database failure.
 - Integration tests use separate temporary metadata and destination SQLite databases from `tests/conftest.py`.
 - A 5,000-row CSV measures a large file inside the 25 MiB limit.
-- Frontend integration is checked by a Vite production build. The API integration path is exercised through FastAPI TestClient; browser automation is not configured.
+- Frontend integration uses Playwright Chromium with isolated temporary metadata and destination SQLite databases on dedicated ports. FastAPI TestClient remains the API-level integration suite.
+- Playwright covers registration/password minimum, protected-route redirect, session restoration, CSV preview/run, output downloads, repeat ingestion, execution deletion, page errors, and login widths at 360/768/1024/1440 pixels.
 - MySQL/PostgreSQL connectivity is checked through actual driver connection attempts only when configured. No service was configured for this test run.
 
 ## Entry and exit criteria

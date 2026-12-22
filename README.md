@@ -62,10 +62,14 @@ The data cleaner trims whitespace, maps common null markers to blank values, nor
 ```powershell
 python -m pytest -q
 cd frontend
+npm ci
+npx playwright install chromium
+npm run lint
 npm run build
+npm run test:e2e
 ```
 
-Tests use temporary databases and files. MySQL and PostgreSQL connection tests need live instances and credentials; no successful connectivity is claimed without those. The supervisor's phases, test evidence, database model, actual profile report, public UCI dataset run, and requirements traceability are documented under [`docs/`](docs/project_documentation.md).
+Python and browser tests use isolated temporary databases and files. Playwright launches separate FastAPI and Vite services on ports 8001 and 5174. On Windows, stop the regular Vite dev server before running `npm ci` so its native binding is not locked. MySQL and PostgreSQL connection tests need live instances and credentials; no successful connectivity is claimed without those. The supervisor's phases, test evidence, database model, actual profile report, public UCI dataset run, and requirements traceability are documented under [`docs/`](docs/project_documentation.md).
 
 ## Security and GitHub
 

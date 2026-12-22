@@ -1,20 +1,22 @@
 # Test results and final summary
 
-Execution date: **2026-12-22** on Windows, Python 3.12.10.
+Execution date: **2026-12-23** on Windows, Python 3.12.10.
 
 ## Automated tests
 
-`python -m pytest -q` completed with **26 passed, 0 failed** in 6.02 seconds. One non-failing warning remains: Starlette reports its current `httpx` TestClient adapter is deprecated. Tests use isolated temporary SQLite databases and files.
+`python -m pytest -q` completed with **26 passed, 0 failed** in 11.47 seconds. One non-failing warning remains: Starlette reports its current `httpx` TestClient adapter is deprecated. Tests use isolated temporary SQLite databases and files.
 
 Coverage exercised CSV parsing/profiling/cleaning, delimiter and BOM handling, Unicode and multiline values, invalid data quarantine, size limits, auth/password boundaries, CSRF, repeat execution, user isolation, downloads, owner-only execution deletion and artifact cleanup, schema mismatch handling, transaction rollback, failed-load report retention, and schema preflight without unintended table creation.
 
 ## Frontend checks
 
-- `npm ci`: passed after restarting the Vite dev server; 68 packages audited, 0 vulnerabilities reported by npm.
+- `npm ci`: passed; 71 packages audited, 0 vulnerabilities reported by npm.
 - `npm run lint`: passed with no lint diagnostics.
-- `npm run build`: passed using Vite 8.4.5. The JavaScript chunk is 663.56 kB minified and 198.12 kB gzip, above the 500 kB advisory.
+- `npm run build`: passed using Vite 8.4.5. The JavaScript chunk is 664.61 kB minified and 198.46 kB gzip, above the 500 kB advisory.
+- `npm run test:e2e`: **3 Playwright tests passed** in Chromium. Tests cover auth and session restore, protected-route redirect, CSV preview/run, cleaned/rejected/report downloads, repeat-ingestion counts, history deletion, and login-page widths at 360/768/1024/1440 px.
 - `http://localhost:5173/`: HTTP 200 in the running local development server.
-- Browser automation, viewport-specific layout checks, and browser console/network inspection were not executed.
+- The browser ETL flow had no uncaught page errors. Full browser console/network inspection and responsive checks for dashboard/results pages remain untested.
+- The workbook records 30 scenarios: 28 passed, 2 blocked (live MySQL/PostgreSQL), 0 untested.
 
 ## API and CLI checks
 
@@ -36,4 +38,4 @@ The public UCI Iris CSV was ingested twice through the CLI: first run read 150, 
 
 ## Readiness
 
-Local SQLite demonstration and critical automated checks pass. Submission remains conditional on live MySQL/PostgreSQL verification if those are required by the evaluator, and browser automation remains untested. AWS deployment is not implemented (stretch goal). See the [test workbook](test_cases.xlsx), [defect report](defect_report.md), and [final validation report](final_validation_report.md).
+Local SQLite demonstration, 26 pytest tests, and 3 Playwright tests pass. Submission remains conditional on live MySQL/PostgreSQL verification if required by the evaluator. Additional browser console/network auditing and responsive checks outside the login page remain untested. AWS deployment is not implemented (stretch goal). See the [test workbook](test_cases.xlsx), [browser report](browser_test_report.md), [defect report](defect_report.md), and [final validation report](final_validation_report.md).
