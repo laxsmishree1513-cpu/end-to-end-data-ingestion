@@ -19,5 +19,5 @@ Status is based on source inspection and actual test/run evidence. AWS is the su
 | React dashboard, actual statistics, upload/preview/run/history/results/download/connections | Complete | `frontend/src/App.jsx`, `frontend/src/index.css` | Vite production build; API integration tests supply actual run data |
 | Phase 5 11 official cases, pytest evidence and defect report | Complete | `tests/`, `docs/test_plan.md`, `docs/test_cases.xlsx`, `docs/test_results.md`, `docs/defect_report.md` | 17 passing pytest tests; actual output in test results |
 | Phase 6 installation, architecture, schema, cleansing, results and GitHub hygiene | Complete | README, `docs/`, `.gitignore`, `.env.example` | Git status reviewed; ignored secrets/data not staged |
-| GitHub repository publish | Pending final user action | Existing `origin` points at requested repository | Changes remain local until an authorized push is performed |
+| GitHub repository publish | Blocked by repository write permission | `origin` points at requested repository; authenticated account is `wxkesh07` | `git push origin master` returned HTTP 403; GitHub connector permission check also returned 403. Local commit is ready to push after write access is granted. |
 | AWS EC2 deployment | Not implemented (stretch goal) | — | No AWS resources or deployment evidence |
