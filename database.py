@@ -12,7 +12,7 @@ from sqlalchemy import Column, Integer, MetaData, String, Table, Text, create_en
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Engine, URL
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = Path(os.getenv("DATA_DIR", str(ROOT / "data")))
@@ -39,6 +39,47 @@ def make_engine(url: str) -> Engine:
 
 metadata_engine = make_engine(META_URL)
 
+def custom_destination_url(
+    kind: str,
+    host: str,
+    port: int,
+    database: str,
+    username: str,
+    password: str
+) -> str:
+
+    drivers = {
+        "mysql": "mysql+pymysql",
+        "postgresql": "postgresql+psycopg"
+    }
+
+    if kind not in drivers:
+        raise ValueError("Unsupported database type.")
+
+    host = host.strip().lower()
+
+    if host not in {"localhost", "127.0.0.1"}:
+        raise ValueError("Only local database hosts are allowed.")
+
+    if not 1 <= port <= 65535:
+        raise ValueError("Invalid database port.")
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,63}", database):
+        raise ValueError("Invalid database name.")
+
+    if not username.strip() or not password:
+        raise ValueError("Username and password are required.")
+
+    url = URL.create(
+        drivername=drivers[kind],
+        username=username,
+        password=password,
+        host="127.0.0.1",
+        port=port,
+        database=database
+    )
+
+    return url.render_as_string(hide_password=False)
 
 def destination_url(kind: str) -> str:
     kind = kind.lower()
@@ -198,37 +239,78 @@ def _prepare_table(engine: Engine, table_name: str, columns: list[str], rows: li
 
 def _insert_payload(engine: Engine, conn: Any, target: Table, payload: list[dict[str, Any]]) -> int:
     inserted = 0
+
     for offset in range(0, len(payload), 500):
         batch = payload[offset:offset + 500]
         dialect = engine.dialect.name
-        stmt = {"sqlite": sqlite_insert, "postgresql": pg_insert, "mysql": mysql_insert}.get(dialect)
+
+        stmt = {
+            "sqlite": sqlite_insert,
+            "postgresql": pg_insert,
+            "mysql": mysql_insert
+        }.get(dialect)
+
         if stmt:
             query = stmt(target).values(batch)
-            if dialect in {"sqlite", "postgresql"}: query = query.on_conflict_do_nothing(index_elements=["_etl_hash"])
+
+            if dialect in {"sqlite", "postgresql"}:
+                query = query.on_conflict_do_nothing(
+                    index_elements=["_etl_hash"]
+                )
+
             elif dialect == "mysql":
-                # MySQL may report 2 affected rows for an ON DUPLICATE KEY UPDATE.
-                # Count hashes absent before the insert, never the driver's rowcount.
-                batch_hashes = list(dict.fromkeys(item["_etl_hash"] for item in batch))
+                batch_hashes = list(
+                    dict.fromkeys(item["_etl_hash"] for item in batch)
+                )
+
                 present = set()
+
                 for hash_offset in range(0, len(batch_hashes), 500):
                     chunk = batch_hashes[hash_offset:hash_offset + 500]
-                    present.update(conn.execute(
-                        target.select().with_only_columns(target.c._etl_hash).where(target.c._etl_hash.in_(chunk))
-                    ).scalars())
-                new_hashes = _new_hashes_to_insert(batch_hashes, present)
-                query = query.on_duplicate_key_update(_etl_hash=query.inserted._etl_hash)
+
+                    present.update(
+                        conn.execute(
+                            target.select()
+                            .with_only_columns(target.c._etl_hash)
+                            .where(target.c._etl_hash.in_(chunk))
+                        ).scalars()
+                    )
+
+                new_hashes = _new_hashes_to_insert(
+                    batch_hashes, present
+                )
+
+                query = query.on_duplicate_key_update(
+                    _etl_hash=query.inserted._etl_hash
+                )
+
                 conn.execute(query)
                 inserted += len(new_hashes)
                 continue
-            result = conn.execute(query)
-            inserted += result.rowcount if result.rowcount >= 0 else 0
+
+            if dialect == "postgresql":
+                result = conn.execute(
+                    query.returning(target.c._etl_hash)
+                )
+                inserted += len(result.scalars().all())
+
+            else:
+                result = conn.execute(query)
+                inserted += result.rowcount if result.rowcount >= 0 else 0
+
         else:
             for item in batch:
-                exists = conn.execute(target.select().where(target.c._etl_hash == item["_etl_hash"])).first()
-                if not exists:
-                    conn.execute(target.insert().values(**item)); inserted += 1
-    return inserted
+                exists = conn.execute(
+                    target.select().where(
+                        target.c._etl_hash == item["_etl_hash"]
+                    )
+                ).first()
 
+                if not exists:
+                    conn.execute(target.insert().values(**item))
+                    inserted += 1
+
+    return inserted
 
 def _new_hashes_to_insert(batch_hashes: list[str], existing_hashes: set[str]) -> set[str]:
     """Count unique batch keys missing from the destination, independent of driver rowcount."""
@@ -274,10 +356,23 @@ def load_rows(url: str, table_name: str, columns: list[str], rows: list[dict[str
     return load_tables(url, {table_name: (columns, rows)}, on_schema_validated=on_schema_validated)[table_name]
 
 
-def test_connection(kind: str) -> dict[str, str]:
-    engine = make_engine(destination_url(kind))
+def test_connection(
+    kind: str,
+    connection_url: str | None = None
+) -> dict[str, str]:
+
+    engine = make_engine(
+        connection_url or destination_url(kind)
+    )
+
     try:
-        with engine.connect() as conn: conn.execute(text("SELECT 1"))
-        return {"database": kind, "status": "connected"}
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+
+        return {
+            "database": kind,
+            "status": "connected"
+        }
+
     finally:
         engine.dispose()

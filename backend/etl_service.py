@@ -10,7 +10,14 @@ from .models import EtlRun
 
 logger = logging.getLogger("etl_studio")
 
-def execute_pipeline(user_id: int, filename: str, content: bytes, database_type: str, custom_table: str | None = None) -> dict:
+def execute_pipeline(
+    user_id: int,
+    filename: str,
+    content: bytes,
+    database_type: str,
+    custom_table: str | None = None,
+    connection_url: str | None = None
+) -> dict:
     run_id = str(uuid4())
     safe_filename = Path(filename).name[:200] or "upload.csv"
     base = (DATA_DIR / "users" / str(user_id) / run_id).resolve()
@@ -32,7 +39,7 @@ def execute_pipeline(user_id: int, filename: str, content: bytes, database_type:
         cleaned_path, rejected_path = base / "cleaned.csv", base / "rejected.csv"
         write_csv(cleaned_path, result["columns"], result["cleaned"])
         write_csv(rejected_path, result["columns"], result["rejected"])
-        url = destination_url(database_type)
+        url = connection_url or destination_url(database_type)
         rejected_table = isolated_table(user_id, f"{custom_table or Path(safe_filename).stem}_rejected")
         tables = {table: (result["columns"], result["cleaned"])}
         if result["rejected"]:
@@ -57,7 +64,7 @@ def execute_pipeline(user_id: int, filename: str, content: bytes, database_type:
             stages["database_loading"] = "failed" if stages["schema_validation"] == "passed" else "not_started"
     except Exception as exc:
         # Keep diagnostics in logs; API consumers get a sanitized message.
-        logger.exception("ETL run %s failed for user %s on %s", run_id, user_id, database_type)
+        logger.error("ETL run %s failed for user %s on %s: %s", run_id, user_id, database_type, type(exc).__name__)
         error = "Database connection or ingestion failed. Check server logs and database configuration."
         if stages["extraction"] == "in_progress": stages["extraction"] = "failed"
         if stages["schema_validation"] == "in_progress": stages["schema_validation"] = "failed"

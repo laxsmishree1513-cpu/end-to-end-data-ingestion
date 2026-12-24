@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, SecretStr
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from dotenv import load_dotenv
@@ -17,7 +17,7 @@ logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(
 logger = logging.getLogger("etl_studio")
 
 from etl_core import MAX_FILE_BYTES, ETLError, process_csv
-from database import DATA_DIR, test_connection
+from database import DATA_DIR, test_connection, custom_destination_url
 from .database import SessionLocal, init_db
 from .models import EtlRun, User
 from .security import (clear_login_failures, create_token, decode_token, hash_password,
@@ -57,8 +57,17 @@ class LoginPayload(BaseModel):
     email: str
     password: str
 
+class DatabaseCredentials(BaseModel):
+    host: str = "127.0.0.1"
+    port: int = Field(ge=1, le=65535)
+    database: str
+    username: str
+    password: SecretStr
+
+
 class TestDatabasePayload(BaseModel):
     database: str
+    credentials: DatabaseCredentials | None = None
 
 def user_dict(user: User) -> dict:
     created = user.created_at
@@ -137,13 +146,47 @@ def databases(_: CurrentUser) -> dict:
                           {"id": "postgresql", "name": "PostgreSQL", "configured": all(os.getenv(k) for k in ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DATABASE"))}]}
 
 @app.post("/api/databases/test")
-def database_test(payload: TestDatabasePayload, _: CurrentUser, __: Annotated[None, Depends(require_csrf)]) -> dict:
-    if payload.database not in {"sqlite", "mysql", "postgresql"}: raise HTTPException(400, "Unsupported database type.")
-    try: return test_connection(payload.database)
-    except Exception as exc:
-        logger.info("Connection test failed for %s: %s", payload.database, type(exc).__name__)
-        return {"database": payload.database, "status": "unavailable", "message": "Connection failed. Check server configuration."}
+def database_test(
+    payload: TestDatabasePayload,
+    _: CurrentUser,
+    __: Annotated[None, Depends(require_csrf)]
+) -> dict:
 
+    if payload.database not in {"sqlite", "mysql", "postgresql"}:
+        raise HTTPException(400, "Unsupported database type.")
+
+    try:
+        connection_url = None
+
+        if payload.credentials is not None:
+            c = payload.credentials
+
+            connection_url = custom_destination_url(
+                kind=payload.database,
+                host=c.host,
+                port=c.port,
+                database=c.database,
+                username=c.username,
+                password=c.password.get_secret_value()
+            )
+
+        return test_connection(
+            payload.database,
+            connection_url
+        )
+
+    except Exception as exc:
+        logger.info(
+            "Connection test failed for %s: %s",
+            payload.database,
+            type(exc).__name__
+        )
+
+        return {
+            "database": payload.database,
+            "status": "unavailable",
+            "message": "Connection failed. Check database credentials and configuration."
+        }
 async def read_upload(file: UploadFile) -> tuple[str, bytes]:
     name = Path(file.filename or "upload.csv").name
     if Path(name).suffix.casefold() != ".csv": raise HTTPException(400, "Only CSV files are supported.")
@@ -167,12 +210,20 @@ async def preview(file: UploadFile = File(...), user: CurrentUser = None, _: Ann
     finally: path.unlink(missing_ok=True)
 
 @app.post("/api/etl/run", status_code=201)
-async def run_etl(file: UploadFile = File(...), database: str = Form("sqlite"), table_name: str | None = Form(None),
-                  user: CurrentUser = None, _: Annotated[None, Depends(require_csrf)] = None) -> dict:
+async def run_etl(file: UploadFile = File(...), database: str = Form("sqlite"), table_name: str | None = Form(None), credentials: str | None = Form(None), user: CurrentUser = None, _: Annotated[None, Depends(require_csrf)] = None) -> dict:
     if database not in {"sqlite", "mysql", "postgresql"}: raise HTTPException(400, "Unsupported database type.")
     if table_name is not None and (len(table_name) > 50 or not table_name.strip()): raise HTTPException(422, "Table name must contain 1–50 characters.")
     name, content = await read_upload(file)
-    result = execute_pipeline(user.id, name, content, database, table_name)
+    connection_url = None
+
+    if credentials is not None:
+        try:
+            c = DatabaseCredentials.model_validate_json(credentials)
+            connection_url = custom_destination_url(database, c.host, c.port, c.database, c.username, c.password.get_secret_value())
+        except ValueError:
+            raise HTTPException(400, "Invalid database credentials or connection settings.") from None
+
+    result = execute_pipeline(user.id, name, content, database, table_name, connection_url)
     return result
 
 @app.get("/api/history")
