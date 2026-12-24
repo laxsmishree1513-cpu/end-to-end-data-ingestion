@@ -73,45 +73,126 @@ def isolated_table(user_id: int | None, name: str) -> str:
     return safe_identifier(f"u{user_id}_{clean}") if user_id is not None else clean
 
 
+
 def _prepare_table(engine: Engine, table_name: str, columns: list[str], rows: list[dict[str, Any]]) -> tuple[Table, list[dict[str, Any]]]:
     if not re.fullmatch(r"[a-z_][a-z0-9_]{0,49}", table_name):
         raise ValueError("Invalid destination table identifier.")
-    existing = inspect(engine).get_columns(table_name) if inspect(engine).has_table(table_name) else None
+
+    inspector = inspect(engine)
+    existing = inspector.get_columns(table_name) if inspector.has_table(table_name) else None
     expected = [safe_identifier(c) for c in columns]
+
     if len(set(expected)) != len(expected) or "_etl_hash" in expected:
         raise ValueError("CSV column names collide after SQL-safe normalization.")
+
     def is_integer_column(c: str) -> bool:
-        if re.search(r"phone|postal|zipcode|(^|_)(zip|code|id)($|_)", c.casefold()): return False
-        vals = [r.get(c, "") for r in rows if r.get(c, "") not in (None, "")]
-        return bool(vals) and all(re.fullmatch(r"[+-]?\d+", str(v)) for v in vals)
+        if re.search(r"phone|postal|zipcode|(^|_)(zip|code|id)($|_)", c.casefold()):
+            return False
+
+        vals = [
+            r.get(c, "")
+            for r in rows
+            if r.get(c, "") not in (None, "")
+        ]
+
+        return bool(vals) and all(
+            re.fullmatch(r"[+-]?\d+", str(v)) for v in vals
+        )
+
     integer_columns = {c for c in columns if is_integer_column(c)}
+
     if existing is None:
         metadata = MetaData()
-        inferred = [Column(safe_identifier(c), Integer() if c in integer_columns else Text(), nullable=True) for c in columns]
-        Table(table_name, metadata, Column("_etl_hash", String(64), primary_key=True), *inferred)
+
+        inferred = [
+            Column(
+                safe_identifier(c),
+                Integer() if c in integer_columns else Text(),
+                nullable=True
+            )
+            for c in columns
+        ]
+
+        Table(
+            table_name,
+            metadata,
+            Column("_etl_hash", String(64), primary_key=True),
+            *inferred
+        )
+
         metadata.create_all(engine)
+
     else:
-        actual = [c["name"] for c in existing if c["name"] != "_etl_hash"]
-        if actual != expected or not any(c["name"] == "_etl_hash" for c in existing):
-            raise ValueError("Destination schema mismatch; existing table was not modified.")
+        actual = [
+            c["name"] for c in existing
+            if c["name"] != "_etl_hash"
+        ]
+
+        if actual != expected or not any(
+            c["name"] == "_etl_hash" for c in existing
+        ):
+            raise ValueError(
+                "Destination schema mismatch; existing table was not modified."
+            )
+
         for column in existing:
-            if column["name"] == "_etl_hash": continue
-            source_name = columns[expected.index(column["name"])]
-            values = [r.get(source_name, "") for r in rows if r.get(source_name, "") not in (None, "")]
-            if not values:
+            if column["name"] == "_etl_hash":
                 continue
+
+            source_name = columns[expected.index(column["name"])]
+
+            values = [
+                r.get(source_name, "")
+                for r in rows
+                if r.get(source_name, "") not in (None, "")
+            ]
+
+            actual_integer = isinstance(column["type"], Integer)
+
+            if not values:
+                if actual_integer:
+                    integer_columns.add(source_name)
+                continue
+
             expected_integer = source_name in integer_columns
-            if expected_integer != (column["type"].__class__.__name__.lower() == "integer"):
-                raise ValueError("Destination data type mismatch; existing table was not modified.")
+
+            if expected_integer != actual_integer:
+                raise ValueError(
+                    "Destination data type mismatch; existing table was not modified."
+                )
+
     target = Table(table_name, MetaData(), autoload_with=engine)
+
     payload = []
+
     for row in rows:
-        clean = {safe_identifier(k): row.get(k) for k in columns}
+        clean = {
+            safe_identifier(k): row.get(k)
+            for k in columns
+        }
+
         for c in columns:
-            if c in integer_columns and clean[safe_identifier(c)] not in (None, ""):
-                clean[safe_identifier(c)] = int(clean[safe_identifier(c)])
-        clean["_etl_hash"] = hashlib.sha256(json.dumps(clean, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+            key = safe_identifier(c)
+
+            if c in integer_columns:
+                value = clean[key]
+
+                # Convert missing numeric values to SQL NULL.
+                if value is None or value == "":
+                    clean[key] = None
+                else:
+                    clean[key] = int(value)
+
+        clean["_etl_hash"] = hashlib.sha256(
+            json.dumps(
+                clean,
+                sort_keys=True,
+                ensure_ascii=False
+            ).encode()
+        ).hexdigest()
+
         payload.append(clean)
+
     return target, payload
 
 
